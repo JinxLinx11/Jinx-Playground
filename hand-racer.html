@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hand Racer - NEX Playground Style</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700;900&display=swap');
+    body { 
+      margin:0; 
+      background: linear-gradient(#1e3a8a, #3b82f6); 
+      overflow:hidden; 
+      font-family:'Fredoka', sans-serif; 
+      color: white;
+    }
+    canvas { 
+      display:block; 
+      margin:20px auto; 
+      border:12px solid #facc15; 
+      border-radius:30px; 
+      box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+    }
+    #score { 
+      position:absolute; top:30px; left:50px; font-size:52px; font-weight:900; 
+      text-shadow: 4px 4px 0 #000; 
+    }
+    #distance { 
+      position:absolute; top:30px; right:50px; font-size:42px; font-weight:700; 
+      text-shadow: 3px 3px 0 #000; 
+    }
+    #status { 
+      position:absolute; top:100px; left:50px; background:rgba(0,0,0,0.75); 
+      color:#facc15; padding:12px 20px; border-radius:12px; font-size:22px; 
+    }
+    #game-over {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.9); padding: 40px 60px; border-radius: 30px;
+      text-align: center; display: none; border: 8px solid #facc15;
+    }
+  </style>
+</head>
+<body>
+  <div id="score">Score: 0</div>
+  <div id="distance">0m</div>
+  <div id="status">Waiting for hand tracking...</div>
+  <canvas id="game" width="1100" height="620"></canvas>
+
+  <div id="game-over">
+    <h1 style="font-size:72px; margin:0; color:#facc15;">CRASH!</h1>
+    <p id="final-score" style="font-size:42px; margin:20px 0;"></p>
+    <button onclick="restartGame()" style="font-size:28px; padding:15px 40px; background:#facc15; color:#1e3a8a; border:none; border-radius:999px; font-weight:900; cursor:pointer;">RACE AGAIN</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const distanceEl = document.getElementById('distance');
+    const statusEl = document.getElementById('status');
+    const gameOverScreen = document.getElementById('game-over');
+    const finalScoreEl = document.getElementById('final-score');
+
+    let handX = 0.5;
+    let handY = 0.5;
+    let score = 0;
+    let distance = 0;
+    let speed = 6;
+    let gameRunning = true;
+
+    let carX = 550;
+    let roadOffset = 0;
+    let obstacles = [];
+    let coins = [];
+    let particles = [];
+
+    const ws = new WebSocket('ws://localhost:4243');
+
+    ws.onopen = () => statusEl.textContent = "✅ Connected - Tilt your hand to steer!";
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.hand0) {
+          handX = data.hand0.x;
+          handY = data.hand0.y;
+        }
+      } catch(e) {}
+    };
+    ws.onerror = () => statusEl.textContent = "⚠️ WebSocket error. Is the tracker running?";
+
+    function createObstacle() {
+      obstacles.push({
+        x: 200 + Math.random() * 700,
+        y: -80,
+        width: 110,
+        height: 80,
+        speed: speed
+      });
+    }
+
+    function createCoin() {
+      coins.push({
+        x: 250 + Math.random() * 600,
+        y: -60,
+        size: 45,
+        speed: speed * 0.95
+      });
+    }
+
+    function createParticles(x, y) {
+      for (let i = 0; i < 18; i++) {
+        particles.push({
+          x: x,
+          y: y,
+          vx: (Math.random() - 0.5) * 12,
+          vy: (Math.random() - 0.5) * 12 - 3,
+          life: 35,
+          color: `hsl(${Math.random()*60}, 100%, 60%)`
+        });
+      }
+    }
+
+    function gameLoop() {
+      if (!gameRunning) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Road
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#4b5563';
+      ctx.fillRect(150, 0, 800, canvas.height);
+
+      // Road lines
+      roadOffset = (roadOffset + speed * 1.8) % 120;
+      ctx.strokeStyle = '#facc15';
+      ctx.lineWidth = 12;
+      for (let i = -2; i < 8; i++) {
+        const y = (i * 120) - roadOffset;
+        ctx.beginPath();
+        ctx.moveTo(280, y);
+        ctx.lineTo(280, y + 70);
+        ctx.moveTo(820, y);
+        ctx.lineTo(820, y + 70);
+        ctx.stroke();
+      }
+
+      // Update car position from hand (smooth)
+      const targetCarX = 200 + handX * 700;
+      carX = carX * 0.82 + targetCarX * 0.18;
+
+      // Draw car
+      ctx.save();
+      ctx.translate(carX, 420);
+      ctx.rotate((handX - 0.5) * 0.6); // tilt with steering
+      ctx.fillStyle = '#ef4444';
+      ctx.fillRect(-45, -35, 90, 70);
+      ctx.fillStyle = '#1e40af';
+      ctx.fillRect(-35, -28, 70, 35);
+      ctx.fillStyle = '#111';
+      ctx.fillRect(-38, 25, 25, 18);
+      ctx.fillRect(13, 25, 25, 18);
+      ctx.restore();
+
+      // Hand indicator (top)
+      const hx = handX * canvas.width;
+      ctx.fillStyle = 'rgba(250, 204, 21, 0.6)';
+      ctx.beginPath();
+      ctx.arc(hx, 80, 38, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle = 'white';
+      ctx.font = 'bold 52px Arial';
+      ctx.fillText('✋', hx - 25, 105);
+
+      // Obstacles
+      for (let i = obstacles.length - 1; i >= 0; i--) {
+        const o = obstacles[i];
+        o.y += o.speed;
+        ctx.fillStyle = '#b91c1c';
+        ctx.fillRect(o.x, o.y, o.width, o.height);
+        ctx.fillStyle = '#991b1b';
+        ctx.fillRect(o.x + 15, o.y + 15, o.width - 30, 25);
+
+        if (Math.abs(o.x + 55 - carX) < 65 && Math.abs(o.y + 40 - 420) < 55) {
+          crash();
+          return;
+        }
+        if (o.y > canvas.height + 50) obstacles.splice(i, 1);
+      }
+
+      // Coins
+      for (let i = coins.length - 1; i >= 0; i--) {
+        const c = coins[i];
+        c.y += c.speed;
+        ctx.font = 'bold 52px Arial';
+        ctx.fillText('🪙', c.x, c.y);
+
+        if (Math.hypot(c.x + 20 - carX, c.y - 20 - 420) < 70) {
+          score += 100;
+          createParticles(c.x + 20, c.y);
+          coins.splice(i, 1);
+        }
+        if (c.y > canvas.height + 50) coins.splice(i, 1);
+      }
+
+      // Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+        p.vy += 0.4;
+        ctx.globalAlpha = p.life / 35;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 9, 9);
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      ctx.globalAlpha = 1;
+
+      // HUD
+      distance += Math.floor(speed / 3);
+      distanceEl.textContent = distance + "m";
+      scoreEl.textContent = "Score: " + score;
+
+      // Increase difficulty
+      if (distance % 800 === 0 && speed < 18) speed += 0.6;
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function crash() {
+      gameRunning = false;
+      finalScoreEl.textContent = `Final Score: ${score} | Distance: ${distance}m`;
+      gameOverScreen.style.display = 'block';
+      createParticles(carX, 380);
+    }
+
+    function restartGame() {
+      gameRunning = true;
+      gameOverScreen.style.display = 'none';
+      score = 0;
+      distance = 0;
+      speed = 6;
+      carX = 550;
+      obstacles = [];
+      coins = [];
+      particles = [];
+      gameLoop();
+    }
+
+    // Spawn rates
+    setInterval(() => { if (gameRunning) createObstacle(); }, 1100);
+    setInterval(() => { if (gameRunning) createCoin(); }, 650);
+    setInterval(() => { if (gameRunning) createCoin(); }, 920);
+
+    gameLoop();
+  </script>
+</body>
+</html>

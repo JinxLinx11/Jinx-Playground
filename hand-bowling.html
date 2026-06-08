@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Bowl Master - NEX Playground Style</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700;900&display=swap');
+    body { 
+      margin:0; 
+      background: linear-gradient(#1e2937, #334155); 
+      overflow:hidden; 
+      font-family:'Fredoka', sans-serif; 
+      color: white;
+    }
+    canvas { 
+      display:block; 
+      margin:20px auto; 
+      border:12px solid #eab308; 
+      border-radius:30px; 
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    #score { 
+      position:absolute; top:30px; left:50px; font-size:52px; font-weight:900; 
+      text-shadow: 4px 4px 0 #000; 
+    }
+    #frame { 
+      position:absolute; top:30px; right:50px; font-size:42px; font-weight:700; 
+      text-shadow: 3px 3px 0 #000; 
+    }
+    #status { 
+      position:absolute; top:100px; left:50px; background:rgba(0,0,0,0.8); 
+      color:#eab308; padding:12px 24px; border-radius:12px; font-size:24px; 
+    }
+    #game-over {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.92); padding: 40px 70px; border-radius: 30px;
+      text-align: center; display: none; border: 8px solid #eab308;
+    }
+  </style>
+</head>
+<body>
+  <div id="score">Score: 0</div>
+  <div id="frame">Frame 1</div>
+  <div id="status">Waiting for hand tracking...</div>
+  <canvas id="game" width="1100" height="620"></canvas>
+
+  <div id="game-over">
+    <h1 style="font-size:68px; margin:10px; color:#eab308;">🎳 GAME OVER!</h1>
+    <p id="final-score" style="font-size:48px; margin:20px 0;"></p>
+    <button onclick="restartGame()" style="font-size:28px; padding:18px 50px; background:#eab308; color:#1e2937; border:none; border-radius:999px; font-weight:900; cursor:pointer;">BOWL AGAIN</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const frameEl = document.getElementById('frame');
+    const statusEl = document.getElementById('status');
+    const gameOverScreen = document.getElementById('game-over');
+    const finalScoreEl = document.getElementById('final-score');
+
+    let handX = 0.5;
+    let handY = 0.5;
+    let score = 0;
+    let frame = 1;
+    let gameRunning = true;
+
+    let ball = { x: 550, y: 500, radius: 28, vx: 0, vy: 0, thrown: false };
+    let pins = [];
+    let particles = [];
+    let isAiming = true;
+
+    const ws = new WebSocket('ws://localhost:4243');
+
+    ws.onopen = () => statusEl.textContent = "✅ Connected - Move hand left/right to aim, swipe forward to throw!";
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.hand0) {
+          handX = data.hand0.x;
+          handY = data.hand0.y;
+        }
+      } catch(e) {}
+    };
+
+    function resetPins() {
+      pins = [];
+      for (let i = 0; i < 10; i++) {
+        let row = Math.floor(i / 4) + 1;
+        let col = i % 4;
+        pins.push({
+          x: 480 + col * 55 + (row * 25),
+          y: 120 + row * 45,
+          radius: 22,
+          fallen: false,
+          angle: 0
+        });
+      }
+    }
+
+    function createParticles(x, y, count, color) {
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: x, y: y,
+          vx: (Math.random() - 0.5) * 14,
+          vy: (Math.random() - 0.5) * 14 - 4,
+          life: 40,
+          color: color || `hsl(${Math.random()*40 + 20}, 90%, 65%)`
+        });
+      }
+    }
+
+    function throwBall() {
+      if (!isAiming || ball.thrown) return;
+      const power = Math.max(8, (520 - handY * 620) * 0.12); // stronger swipe = faster
+      ball.vx = (handX - 0.5) * 9;
+      ball.vy = -power;
+      ball.thrown = true;
+      isAiming = false;
+    }
+
+    function checkPinCollisions() {
+      for (let p of pins) {
+        if (p.fallen) continue;
+        const dx = ball.x - p.x;
+        const dy = ball.y - p.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist < ball.radius + p.radius) {
+          p.fallen = true;
+          p.angle = (dx > 0 ? 1 : -1) * 45;
+          ball.vx *= 0.6;
+          ball.vy *= 0.6;
+          createParticles(p.x, p.y, 22, '#f3e8ff');
+          score += 10;
+        }
+      }
+    }
+
+    function gameLoop() {
+      if (!gameRunning) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Alley
+      ctx.fillStyle = '#1f2937';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(180, 0, 740, canvas.height);
+
+      // Wood floor lines
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 6;
+      for (let i = 0; i < 12; i++) {
+        ctx.beginPath();
+        ctx.moveTo(200 + i*55, 0);
+        ctx.lineTo(180 + i*58, canvas.height);
+        ctx.stroke();
+      }
+
+      // Update hand aim
+      if (isAiming) {
+        ball.x = 300 + handX * 500;
+      }
+
+      // Update ball
+      if (ball.thrown) {
+        ball.x += ball.vx;
+        ball.y += ball.vy;
+        ball.vy += 0.35; // gravity
+        ball.vx *= 0.985;
+
+        checkPinCollisions();
+
+        if (ball.y > 650) {
+          // Reset for next throw
+          setTimeout(() => {
+            if (pins.every(p => p.fallen)) score += 50; // bonus
+            ball = { x: 550, y: 500, radius: 28, vx: 0, vy: 0, thrown: false };
+            isAiming = true;
+            resetPins();
+            frame++;
+            frameEl.textContent = `Frame ${frame}`;
+            if (frame > 10) endGame();
+          }, 800);
+        }
+      }
+
+      // Draw pins
+      for (let p of pins) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.angle * Math.PI / 180);
+        ctx.fillStyle = p.fallen ? '#6b7280' : '#f1f5f9';
+        ctx.fillRect(-18, -22, 36, 44);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(-12, -16, 24, 12);
+        ctx.restore();
+      }
+
+      // Draw ball
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath();
+      ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(ball.x - 8, ball.y - 8, 9, 0, Math.PI*2);
+      ctx.fill();
+
+      // Hand indicator
+      const hx = handX * canvas.width;
+      const hy = 70 + handY * 120;
+      ctx.fillStyle = 'rgba(234, 179, 8, 0.7)';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 45, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 58px Arial';
+      ctx.fillText('✋', hx - 28, hy + 22);
+
+      // Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+        p.vy += 0.35;
+        ctx.globalAlpha = p.life / 40;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 11, 11);
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      ctx.globalAlpha = 1;
+
+      scoreEl.textContent = `Score: ${score}`;
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      gameRunning = false;
+      finalScoreEl.textContent = `Final Score: ${score}`;
+      gameOverScreen.style.display = 'block';
+    }
+
+    function restartGame() {
+      score = 0;
+      frame = 1;
+      gameRunning = true;
+      gameOverScreen.style.display = 'none';
+      ball = { x: 550, y: 500, radius: 28, vx: 0, vy: 0, thrown: false };
+      isAiming = true;
+      resetPins();
+      gameLoop();
+    }
+
+    // Throw on strong forward swipe (handY drops quickly)
+    let lastHandY = 0.5;
+    setInterval(() => {
+      if (Math.abs(handY - lastHandY) > 0.25 && handY < 0.4) {
+        throwBall();
+      }
+      lastHandY = handY;
+    }, 120);
+
+    resetPins();
+    gameLoop();
+  </script>
+</body>
+</html>

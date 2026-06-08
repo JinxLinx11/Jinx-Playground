@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Jinx Playground</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700;900&display=swap');
+    body {
+      margin: 0;
+      background: linear-gradient(135deg, #1e3a8a, #166534, #4f46e5);
+      font-family: 'Fredoka', sans-serif;
+      color: white;
+      overflow: hidden;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .container {
+      text-align: center;
+    }
+    h1 {
+      font-size: 78px;
+      margin: 0 0 20px;
+      text-shadow: 0 8px 0 #000;
+    }
+    .games {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 25px;
+      max-width: 900px;
+    }
+    .game-btn {
+      background: rgba(255,255,255,0.15);
+      border: 6px solid #facc15;
+      border-radius: 24px;
+      padding: 30px 20px;
+      font-size: 32px;
+      font-weight: 900;
+      cursor: pointer;
+      transition: all 0.2s;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+    }
+    .game-btn:hover {
+      transform: scale(1.08) translateY(-10px);
+      background: #facc15;
+      color: #1e3a8a;
+    }
+    #status {
+      position: absolute;
+      top: 30px;
+      left: 50px;
+      background: rgba(0,0,0,0.6);
+      padding: 12px 24px;
+      border-radius: 999px;
+      font-size: 22px;
+    }
+  </style>
+</head>
+<body>
+  <div id="status">Waiting for hand tracker...</div>
+  
+  <div class="container">
+    <h1>NEX DIY</h1>
+    <p style="font-size:28px; margin-bottom:40px;">Choose a Game</p>
+    
+    <div class="games">
+      <div class="game-btn" onclick="launchGame('racer')">🏎️ Hand Racer</div>
+      <div class="game-btn" onclick="launchGame('bowling')">🎳 Bowl Master</div>
+      <div class="game-btn" onclick="launchGame('fruit')">🍉 Fruit Slasher</div>
+      <!-- Add more games here later -->
+    </div>
+  </div>
+
+  <script>
+    const { ipcRenderer } = require('electron');
+
+    function launchGame(game) {
+      ipcRenderer.send('launch-game', game);
+    }
+
+    // Optional: Show tracker status
+    window.addEventListener('load', () => {
+      console.log("Launcher ready");
+    });
+  </script>
+</body>
+</html>

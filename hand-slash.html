@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Fruit Slasher - NEX Playground Style</title>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600;700;900&display=swap');
+    body { 
+      margin:0; 
+      background: linear-gradient(#166534, #4ade80); 
+      overflow:hidden; 
+      font-family:'Fredoka', sans-serif; 
+      color: white;
+    }
+    canvas { 
+      display:block; 
+      margin:20px auto; 
+      border:12px solid #eab308; 
+      border-radius:30px; 
+      box-shadow: 0 20px 50px rgba(0,0,0,0.5);
+    }
+    #score { 
+      position:absolute; top:30px; left:50px; font-size:52px; font-weight:900; 
+      text-shadow: 4px 4px 0 #000; 
+    }
+    #combo { 
+      position:absolute; top:100px; left:50px; font-size:38px; font-weight:700; 
+      color:#facc15; text-shadow: 3px 3px 0 #000; 
+    }
+    #status { 
+      position:absolute; top:160px; left:50px; background:rgba(0,0,0,0.8); 
+      color:#eab308; padding:12px 24px; border-radius:12px; font-size:24px; 
+    }
+    #game-over {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+      background: rgba(0,0,0,0.92); padding: 40px 70px; border-radius: 30px;
+      text-align: center; display: none; border: 8px solid #eab308;
+    }
+  </style>
+</head>
+<body>
+  <div id="score">Score: 0</div>
+  <div id="combo">Combo: 0x</div>
+  <div id="status">Waiting for hand tracking...</div>
+  <canvas id="game" width="1100" height="620"></canvas>
+
+  <div id="game-over">
+    <h1 style="font-size:68px; margin:10px; color:#eab308;">🍉 SLASHED OUT!</h1>
+    <p id="final-score" style="font-size:48px; margin:20px 0;"></p>
+    <button onclick="restartGame()" style="font-size:28px; padding:18px 50px; background:#eab308; color:#166534; border:none; border-radius:999px; font-weight:900; cursor:pointer;">SLASH AGAIN</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const comboEl = document.getElementById('combo');
+    const statusEl = document.getElementById('status');
+    const gameOverScreen = document.getElementById('game-over');
+    const finalScoreEl = document.getElementById('final-score');
+
+    let handX = 0.5;
+    let handY = 0.5;
+    let score = 0;
+    let combo = 0;
+    let gameRunning = true;
+
+    let fruits = [];
+    let particles = [];
+    let trail = [];
+
+    const ws = new WebSocket('ws://localhost:4243');
+
+    ws.onopen = () => statusEl.textContent = "✅ Connected - Slice the fruits with your hand!";
+    ws.onmessage = (event) => {
+      try {
+        const data = JSON.parse(event.data);
+        if (data.hand0) {
+          handX = data.hand0.x;
+          handY = data.hand0.y;
+        }
+      } catch(e) {}
+    };
+
+    function createFruit() {
+      const types = ['🍎','🍌','🍉','🍇','🍓','🥝'];
+      fruits.push({
+        x: 150 + Math.random() * 800,
+        y: 620,
+        vx: (Math.random() - 0.5) * 6,
+        vy: -15 - Math.random() * 9,
+        size: 55,
+        type: types[Math.floor(Math.random() * types.length)],
+        rotation: 0,
+        rotSpeed: (Math.random() - 0.5) * 0.2
+      });
+    }
+
+    function createParticles(x, y, color) {
+      for (let i = 0; i < 28; i++) {
+        particles.push({
+          x: x, y: y,
+          vx: (Math.random() - 0.5) * 16,
+          vy: (Math.random() - 0.5) * 16 - 4,
+          life: 32,
+          color: color
+        });
+      }
+    }
+
+    function gameLoop() {
+      if (!gameRunning) return;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Background
+      ctx.fillStyle = '#166534';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Hand trail
+      trail.push({x: handX * canvas.width, y: handY * canvas.height * 0.9});
+      if (trail.length > 12) trail.shift();
+
+      ctx.strokeStyle = 'rgba(250, 204, 21, 0.8)';
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      ctx.shadowBlur = 30;
+      ctx.shadowColor = '#facc15';
+      ctx.beginPath();
+      for (let i = 0; i < trail.length; i++) {
+        if (i === 0) ctx.moveTo(trail[i].x, trail[i].y);
+        else ctx.lineTo(trail[i].x, trail[i].y);
+      }
+      ctx.stroke();
+      ctx.shadowBlur = 0;
+
+      // Draw hand
+      const hx = handX * canvas.width;
+      const hy = handY * canvas.height * 0.9;
+      ctx.fillStyle = '#facc15';
+      ctx.beginPath();
+      ctx.arc(hx, hy, 48, 0, Math.PI*2);
+      ctx.fill();
+      ctx.fillStyle = 'white';
+      ctx.font = 'bold 62px Arial';
+      ctx.fillText('✋', hx - 32, hy + 22);
+
+      // Fruits
+      for (let i = fruits.length - 1; i >= 0; i--) {
+        const f = fruits[i];
+        f.x += f.vx;
+        f.y += f.vy;
+        f.vy += 0.38; // gravity
+        f.rotation += f.rotSpeed;
+
+        ctx.save();
+        ctx.translate(f.x, f.y);
+        ctx.rotate(f.rotation);
+        ctx.font = 'bold 72px Arial';
+        ctx.fillText(f.type, -35, 25);
+        ctx.restore();
+
+        // Slice check
+        if (Math.hypot(f.x - hx, f.y - hy) < 75) {
+          createParticles(f.x, f.y, '#eab308');
+          score += 50 + combo * 20;
+          combo++;
+          fruits.splice(i, 1);
+        }
+
+        if (f.y > 700) {
+          combo = 0;
+          fruits.splice(i, 1);
+        }
+      }
+
+      // Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.life--;
+        p.vy += 0.45;
+        ctx.globalAlpha = p.life / 32;
+        ctx.fillStyle = p.color;
+        ctx.fillRect(p.x, p.y, 12, 12);
+        if (p.life <= 0) particles.splice(i, 1);
+      }
+      ctx.globalAlpha = 1;
+
+      scoreEl.textContent = `Score: ${score}`;
+      comboEl.textContent = `Combo: ${combo}x`;
+
+      if (Math.random() < 0.045) createFruit();
+
+      requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      gameRunning = false;
+      finalScoreEl.textContent = `Final Score: ${score} | Best Combo: ${combo}`;
+      gameOverScreen.style.display = 'block';
+    }
+
+    function restartGame() {
+      score = 0;
+      combo = 0;
+      fruits = [];
+      particles = [];
+      trail = [];
+      gameRunning = true;
+      gameOverScreen.style.display = 'none';
+      gameLoop();
+    }
+
+    // Game over if too many missed fruits
+    setInterval(() => {
+      if (fruits.length > 12) endGame();
+    }, 2000);
+
+    gameLoop();
+  </script>
+</body>
+</html>
